@@ -1,0 +1,51 @@
+# n8n + túnel HTTPS de ngrok para el bot de Telegram.
+# Requisitos: Docker Desktop y la red compartida (docker network create ai_network).
+# Copia .env.example a .env, rellena los valores y ejecuta: docker compose up -d
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.46.6
+    container_name: n8n
+    ports:
+      # El editor solo escucha en el propio equipo.
+      - "127.0.0.1:5678:5678"
+    environment:
+      GENERIC_TIMEZONE: "Europe/Madrid"
+      N8N_HOST: "localhost"
+      # Dirección pública que n8n registra en Telegram como webhook.
+      N8N_WEBHOOK_URL: "${N8N_WEBHOOK_URL}"
+      # n8n está detrás de un proxy (ngrok).
+      N8N_PROXY_HOPS: "1"
+      N8N_EDITOR_BASE_URL: "http://localhost:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - ai_network
+    restart: unless-stopped
+
+  # Recibe los mensajes de Telegram y los reenvía a n8n por la red interna de Docker.
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: ngrok
+    command:
+      - http
+      - n8n:5678
+      - --url=${NGROK_PUBLIC_URL}
+      - --traffic-policy-file=/etc/ngrok-policy.yml
+      - --log=stdout
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    volumes:
+      - ./ngrok/traffic-policy.yml:/etc/ngrok-policy.yml:ro
+    networks:
+      - ai_network
+    depends_on:
+      - n8n
+    restart: unless-stopped
+
+volumes:
+  n8n_data:
+
+networks:
+  ai_network:
+    external: true
